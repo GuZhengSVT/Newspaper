@@ -9,7 +9,7 @@ from .notify import UncertainDelivery, readiness, send_text
 from .storage import utcnow
 
 
-COMMANDS = {'run', 'notify', 'build', 'clean', 'translate', 'import-legacy'}
+COMMANDS = {'run', 'notify', 'build', 'clean'}
 
 
 def record_command(settings, store, command: str, error: Exception | None = None) -> None:
@@ -28,12 +28,6 @@ def record_command(settings, store, command: str, error: Exception | None = None
 
 def incidents(store, now: float) -> list[tuple[str, str]]:
     result = []
-    if store.db.execute("SELECT 1 FROM sqlite_master WHERE name='model_backoff'").fetchone():
-        for row in store.db.execute('SELECT * FROM model_backoff WHERE failures>=3'):
-            incident = f"model:{row['provider']}:{row['first_failure_at']}"
-            body = (f"模型供应商连接：{row['provider']}\n连续请求失败 {row['failures']} 次，已进入退避。\n"
-                    f"最近错误：{row['error_type']}。")
-            result.append((incident, body))
     failed = store.db.execute('''select day,count(*) as failures from runs
         where status='failed' and started_at>? group by day having count(*)>=3''',
         (now - 6 * 3600,)).fetchall()
@@ -45,16 +39,6 @@ def incidents(store, now: float) -> list[tuple[str, str]]:
         metrics = json.loads(row['metrics'])
         body = (f"发布任务：{key}\n6 小时内已失败 {group['failures']} 次，达到自动重试上限。\n"
                 f"最后运行：{row['id']}\n阶段：{metrics.get('stage', 'unknown')}\n错误：{row['error']}。")
-        reasons = metrics.get('translation_failures', [])
-        if reasons:
-            failure = reasons[-1]
-            body += f"\n文章：{failure.get('event_key', '')}\n原因：{failure.get('reason', '')}"
-            review = failure.get('review', {})
-            problems = review.get('problems', []) + [
-                p for sentence in review.get('sentence_verdicts', []) for p in sentence.get('problems', [])]
-            body += ''.join('\n- ' + str(p)[:400] for p in list(dict.fromkeys(problems))[:5])
-        elif metrics.get('validation_errors'):
-            body += '\n原因：' + str(metrics['validation_errors'][-1])[:600]
         result.append(('publication:' + key, body))
     for table, key_fields in [('account_outbox', ('batch_id', 'account_id', 'channel', 'recipient')),
                               ('notification_outbox', ('batch_id', 'channel')),

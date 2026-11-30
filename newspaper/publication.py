@@ -2,10 +2,8 @@
 from __future__ import annotations
 
 import fcntl
-import hashlib
 import json
 import os
-import re
 import time
 import uuid
 from pathlib import Path
@@ -15,44 +13,18 @@ import httpx
 from .storage import atomic_json
 
 
-def _file_hashes(directory: Path) -> dict[str, str]:
-    files = {}
-    for path in sorted(directory.rglob('*')):
-        if path.is_symlink():
-            raise ValueError('Public releases must contain regular files')
-        if path.is_file():
-            name = path.relative_to(directory).as_posix()
-            if name not in {'site-version.txt', 'site-manifest.json'}:
-                files[name] = hashlib.sha256(path.read_bytes()).hexdigest()
-    return files
-
-
-def write_manifest(directory: Path) -> str:
-    files = _file_hashes(directory)
-    payload = json.dumps(files, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode()
-    version = hashlib.sha256(payload).hexdigest()
-    (directory / 'site-manifest.json').write_bytes(payload)
-    (directory / 'site-version.txt').write_text(version + '\n')
-    return version
-
-
-def matches_current(settings, version):
-    if local_version(settings) != version:
-        return False
-    current = settings.web / 'current'
-    try:
-        manifest = (current / 'site-manifest.json').read_bytes()
-        return hashlib.sha256(manifest).hexdigest() == version and json.loads(manifest) == _file_hashes(current)
-    except (FileNotFoundError, ValueError):
-        return False
+def write_release(directory: Path) -> str:
+    files = sorted(path.relative_to(directory).as_posix() for path in directory.rglob('*') if path.is_file())
+    (directory / 'site-manifest.json').write_text(json.dumps(files, ensure_ascii=False))
+    (directory / 'site-version.txt').write_text(directory.name + '\n')
+    return directory.name
 
 
 def local_version(settings):
     try:
-        version = (settings.web / 'current/site-version.txt').read_text().strip()
+        return (settings.web / 'current/site-version.txt').read_text().strip()
     except FileNotFoundError:
         return None
-    return version if re.fullmatch('[a-f0-9]{64}', version) else None
 
 
 def _receipt(settings):
@@ -79,24 +51,8 @@ def status(settings):
             'state': 'unbuilt' if not version else 'live' if live else 'awaiting_publication'}
 
 
-def delivery_ready(settings, store, keys):
-    """Confirm that the documents we would send match the public revision."""
-    pages = settings.values.get('publication', {}).get('mode') in {'pages', 'pages_branch'}
-    deferred_translation = settings.values.get('translation', {}).get('publish') == 'chinese_first'
-    if not pages and not deferred_translation and 'publication' not in settings.values:
-        # Direct hosting publishes by atomic symlink swap in the generation transaction.
-        return True
-    if status(settings)['state'] != 'live':
-        return False
-    try:
-        manifest = json.loads((settings.web / 'current/site-manifest.json').read_text())
-    except (ValueError, FileNotFoundError):
-        return False
-    for key in keys:
-        payload = json.dumps(store.document(key), ensure_ascii=False, indent=2).encode()
-        if manifest.get(f'downloads/{key}.json') != hashlib.sha256(payload).hexdigest():
-            return False
-    return True
+def delivery_ready(settings):
+    return settings.values.get('publication', {}).get('mode', 'local') == 'local' or status(settings)['state'] == 'live'
 
 
 def sync_pages(settings):

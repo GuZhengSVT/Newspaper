@@ -9,36 +9,25 @@ retention_days = 30
 accounts_file = "accounts.local.toml"
 
 [publication]
-# local serves the atomic website at web_dir/current; pages confirms each deployment publicly.
+# local serves web_dir/current; pages and pages_branch confirm the public deployment.
 mode = "local"
 # repository = "owner/repo"
 # ref = "main"
 
-[translation]
-enabled = true
-# together waits for translations; chinese_first releases verified Chinese first.
-publish = "chinese_first"
-
 [model]
 provider = "compatible"
-id = "YOUR_MODEL"
+id = "deepseek-v4.1-flash"
 base_url = "https://api.example.com/v1"
 api_key_env = "NEWSPAPER_API_KEY"
 timeout_seconds = 180
-max_tokens = 12000
-# max_tokens_per_edition = 100000
-manager_reasoning_effort = "max"
-worker_reasoning_effort = "low"
-# configured delegates using the project configuration; model uses the model coordinator.
-coordination = "configured"
+context_window = 1048576
+max_tokens = 262144
+reasoning_effort = "high"  # off | low | high | max
 
 [search]
-mode = "bounded"
 engines = ["bing", "keenable", "exa"]
-max_queries_per_edition = 40
-max_candidates_per_edition = 12
-max_fetches_per_edition = 24
-timeout_seconds = 35
+# End-to-end DSH session time budget per main board.
+collection_timeout_seconds = 1200
 
 [notifications]
 mode = "accounts"

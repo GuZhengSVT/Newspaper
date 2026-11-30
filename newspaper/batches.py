@@ -117,7 +117,7 @@ def deliver_batches(settings, store) -> dict:
         if not readiness(channel):result['unconfigured']+=1;continue
         batch=store.db.execute('select * from notification_batches where id=?',(row['batch_id'],)).fetchone()
         keys = json.loads(batch['expected'])
-        if not all(store.published(key) for key in keys) or not delivery_ready(settings, store, keys):continue
+        if not all(store.published(key) for key in keys) or not delivery_ready(settings):continue
         subject,message=batch_message(settings,store,batch)
         store.db.execute("update notification_outbox set state='sending',attempts=attempts+1 where batch_id=? and channel=?",(row['batch_id'],channel))
         store.db.commit()

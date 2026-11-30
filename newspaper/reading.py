@@ -53,6 +53,26 @@ def prior_article_links(article: dict, documents: dict | None) -> list[dict]:
     return links
 
 
+def archived_paragraph_pairs(sentences: list[dict], paragraphs: list[str]) -> list[dict]:
+    """Render already published sentence pairs using their Chinese paragraph boundaries."""
+    pairs = iter(sentences)
+    result = []
+    for paragraph in paragraphs:
+        target = ''.join(paragraph.split())
+        chinese = ''
+        english = []
+        while chinese != target:
+            pair = next(pairs, None)
+            if pair is None:
+                return []
+            chinese += ''.join(pair['zh'].split())
+            english.append(pair['en'])
+            if not target.startswith(chinese):
+                return []
+        result.append({'zh': paragraph, 'en': ' '.join(english)})
+    return result
+
+
 def report_view(doc: dict, key: str, settings=None, *, documents: dict | None = None) -> dict:
     timezone=ZoneInfo(settings.values.get('project',{}).get('timezone',TZ.key)) if settings else TZ
     sources = {s['id']: s for s in doc.get('sources', [])}
@@ -70,23 +90,27 @@ def report_view(doc: dict, key: str, settings=None, *, documents: dict | None = 
                     references.setdefault(source['url'], {
                         'url': source['url'], 'label': source_label(source['url']), 'title': source['title'],
                     })
-            paragraphs = list(dict.fromkeys(f['text'].strip() for f in article['facts'] if f['text'].strip()))
-            # Evidence claims need not be reader-facing paragraph boundaries.
-            limit=6 if section['id']=='science' else 4 if article.get('importance')=='重大' else 3
-            fmt=next((s.get('format',{}) for s in settings.sections if s['id']==section['id']),{}) if settings else {}
-            limit=fmt.get('max_major_paragraphs' if article.get('importance')=='重大' else 'max_paragraphs',limit)
-            if len(paragraphs)>limit:
-                size=(len(paragraphs)+limit-1)//limit
-                paragraphs=[' '.join(paragraphs[i:i+size]) for i in range(0,len(paragraphs),size)]
-            paragraphs=paragraphs or [article['summary']]
-            from .translation import paragraph_pairs
+            if doc.get('schema_version') == 3:
+                paragraphs = [fact['text'] for fact in article['facts']]
+                bilingual = [{'zh': zh, 'en': en} for zh, en in
+                             zip(paragraphs, article['bilingual']['paragraphs'])]
+            else:
+                paragraphs = list(dict.fromkeys(f['text'].strip() for f in article['facts'] if f['text'].strip()))
+                limit=6 if section['id']=='science' else 4 if article.get('importance')=='重大' else 3
+                fmt=next((s.get('format',{}) for s in settings.sections if s['id']==section['id']),{}) if settings else {}
+                limit=fmt.get('max_major_paragraphs' if article.get('importance')=='重大' else 'max_paragraphs',limit)
+                if len(paragraphs)>limit:
+                    size=(len(paragraphs)+limit-1)//limit
+                    paragraphs=[' '.join(paragraphs[i:i+size]) for i in range(0,len(paragraphs),size)]
+                paragraphs=paragraphs or [article['summary']]
+                bilingual = archived_paragraph_pairs(article['bilingual']['sentences'], paragraphs) if article.get('bilingual') else []
             modes = {f.get('verification', article.get('verification')) for f in article['facts']
                      if f.get('kind', 'fact') == 'fact'}
             if not modes:
                 modes = {article.get('verification')}
             articles.append({**article, 'evidence_labels': [label for mode, label in EVIDENCE_LABELS.items() if mode in modes],
                 'prior_articles': prior_article_links(article, documents), 'anchor': f'{prefix}-s{si}-a{ai}',
-                'paragraphs': paragraphs, 'bilingual_paragraphs': paragraph_pairs(article,paragraphs) if article.get('bilingual') else [],
+                'paragraphs': paragraphs, 'bilingual_paragraphs': bilingual,
                 'references': list(references.values()),
                 'time': display_time(article['published_at'],timezone=timezone)})
         sections.append({'id':section['id'],'name': section['name'], 'anchor': f'{prefix}-s{si}', 'articles': articles})

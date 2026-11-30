@@ -118,10 +118,7 @@ def deliver_accounts(settings, store) -> dict:
             store.db.execute("update account_outbox set state='cancelled' where batch_id=? and account_id=? and channel=? and recipient=?",identity)
             store.db.commit();continue
         documents = account_documents(store, batch, options)
-        if not delivery_ready(settings, store, [key for key, _ in documents]):
-            continue
-        if any(options[section['id']] and any(not a.get('bilingual') for a in section['articles'])
-               for _, doc in documents for section in doc['sections']):
+        if not delivery_ready(settings):
             continue
         store.db.execute("update account_outbox set state='sending',attempts=attempts+1 where batch_id=? and account_id=? and channel=? and recipient=?",identity)
         store.db.commit()

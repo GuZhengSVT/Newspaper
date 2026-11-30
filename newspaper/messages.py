@@ -68,9 +68,8 @@ def news_message(settings, documents: list[tuple[str,dict]], subject: str, *, no
             section['bilingual']=bilingual
             block('【'+section['name']+'】','b')
             for article in section['articles']:
-                if bilingual:
-                    from .translation import validate_bilingual
-                    validate_bilingual(article,required=True)
+                translated = bilingual and article.get('bilingual')
+                if translated:
                     block(article['bilingual']['title_en'],'b')
                 block(article['title'],'b')
                 meta=article['time']
@@ -79,7 +78,7 @@ def news_message(settings, documents: list[tuple[str,dict]], subject: str, *, no
                 for label in article['evidence_labels']:
                     meta+=' · '+label
                 block(meta,'i')
-                if bilingual:
+                if translated:
                     for pair in article['bilingual_paragraphs']:
                         pair_size=utf16_length(pair['en'])+utf16_length(pair['zh'])+4
                         if pair_size<=3800 and pending_size+pair_size>3800:flush()

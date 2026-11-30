@@ -1,13 +1,15 @@
 """Publish generated files to an existing GitHub Pages branch checkout."""
 import argparse
 import fcntl
-import hashlib
 import json
 import re
 import subprocess
 import sys
 from datetime import datetime, time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from newspaper.trash import trash
 
 
 DIRECTORIES = {'assets', 'archive', 'daily', 'downloads'}
@@ -48,39 +50,22 @@ def sync(repo, web, branch, day=None):
     if already_pushed():
         return
     git('merge', '--ff-only', remote_ref)
-    manifest = (source / 'site-manifest.json').read_bytes()
     version = (source / 'site-version.txt').read_text().strip()
-    files = json.loads(manifest)
-    if hashlib.sha256(manifest).hexdigest() != version or 'index.html' not in files:
-        raise ValueError('Invalid public release manifest')
-    for name in files:
-        if (not generated(name) or name in METADATA
-                or any(not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._-]*', part) for part in name.split('/'))):
-            raise ValueError('Unexpected path in public release')
-    actual = set()
-    for path in source.rglob('*'):
-        if path.is_symlink():
-            raise ValueError('Public release contains a symlink')
-        if path.is_file():
-            actual.add(path.relative_to(source).as_posix())
-    if actual != set(files) | {'site-version.txt', 'site-manifest.json'}:
-        raise ValueError('Public files differ from the release manifest')
 
     # Keep repository-owned metadata and any unrelated tracked or staged changes.
-    managed = {name.split('/')[0] for name in git('ls-files', '-z').split('\0') if generated(name)}
-    managed.update(name.split('/')[0] for name in actual)
+    tracked = {name for name in git('ls-files', '-z').split('\0') if generated(name)}
+    managed = {name.split('/')[0] for name in tracked}
+    managed.update(name.name for name in source.iterdir() if name.name in DIRECTORIES or generated(name.name))
     managed.add('site-deployment.json')
     if any((repo / name).is_symlink() for name in managed):
         raise ValueError('Unexpected symlink in the Pages checkout')
     includes = ['--include=/' + name + '/***' for name in sorted(DIRECTORIES)]
     includes += ['--include=/' + name for name in sorted(ROOT_FILES | (METADATA - {'site-deployment.json'}))]
-    subprocess.run(['rsync', '-rtc', '--delete', *includes, '--include=/feed-*.xml', '--exclude=*',
+    for name in sorted(tracked - {'site-deployment.json'}):
+        if not (source / name).exists():
+            trash(repo / name)
+    subprocess.run(['rsync', '-rtI', *includes, '--include=/feed-*.xml', '--exclude=*',
                     str(source) + '/', str(repo) + '/'], check=True)
-    if (repo / 'site-manifest.json').read_bytes() != manifest or (repo / 'site-version.txt').read_text().strip() != version:
-        raise ValueError('Mirrored release metadata changed during sync')
-    for name, expected in files.items():
-        if hashlib.sha256((repo / name).read_bytes()).hexdigest() != expected:
-            raise ValueError('Mirrored file differs from the release manifest')
     if current.resolve() != source:
         raise RuntimeError('A newer release is ready')
     (repo / 'site-deployment.json').write_text(json.dumps({'version': version, 'request_id': source.name}) + '\n')
@@ -97,7 +82,6 @@ def sync(repo, web, branch, day=None):
 
 
 def daily_sync(repo, branch):
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     from newspaper.config import Settings
     from newspaper.retention import daily_cleanup_done
     from newspaper.schedule import jobs
@@ -131,10 +115,6 @@ def daily_sync(repo, branch):
             keys = [store.existing_publication(job, window) for job, window in scheduled]
             if not all(key and store.published(key) for key in keys):
                 return
-            if store.db.execute("SELECT 1 FROM sqlite_master WHERE name='pending_translations'").fetchone():
-                pending = {row[0] for row in store.db.execute('SELECT day FROM pending_translations')}
-                if pending.intersection(keys):
-                    return
         finally:
             store.close()
         sync(repo, settings.web, branch, day)
@@ -144,7 +124,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     web = parser.add_mutually_exclusive_group()
     web.add_argument('--web', type=Path)
-    web.add_argument('--daily', action='store_true', help='Push once after all scheduled editions and translations are ready')
+    web.add_argument('--daily', action='store_true', help='Push once after all scheduled editions are ready')
     parser.add_argument('--branch', default='main')
     args = parser.parse_args()
     if args.daily:

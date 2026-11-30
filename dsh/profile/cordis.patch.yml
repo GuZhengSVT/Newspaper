@@ -1,35 +1,54 @@
+- id: system-prompt
+  config:
+    personaPrefix: !!js process.env.NEWSPAPER_DSH_PERSONA
 - id: agent-default-model
-  name: "@deepseek-ai/dsh-agent-default-model"
   config:
-    provider: compatible
-    model: YOUR_MODEL
-    reasoningEffort: low
+    provider: !!js JSON.parse(process.env.NEWSPAPER_DSH_MODEL).provider
+    model: !!js JSON.parse(process.env.NEWSPAPER_DSH_MODEL).model
+    reasoningEffort: !!js JSON.parse(process.env.NEWSPAPER_DSH_MODEL).reasoningEffort
 - id: llm-pi-ai
-  name: "@deepseek-ai/dsh-llm-pi-ai"
   config:
-    providers:
-      compatible:
-        displayName: Compatible
-        apiKeyEnv: NEWSPAPER_API_KEY
-        api: openai-completions
-        baseURL: https://api.example.com/v1/
-        models:
-          - id: YOUR_MODEL
-            name: YOUR_MODEL
-            input: [text]
-            contextWindow: 1000000
-            maxTokens: 12000
-            reasoningEfforts:
-              low: low
-              high: high
-              max: max
+    providers: !!js JSON.parse(process.env.NEWSPAPER_DSH_ROUTE)
 - id: web
-  name: "@deepseek-ai/dsh-web"
   config:
     searchProvider: ddg
     fetchProvider: fs-quality-fetch
 - id: web-search-free
-  name: dsh-free-search
   config:
     provider: multi
-    cache: false
+    cache: true
+    multiMaxEngines: !!js JSON.parse(process.env.NEWSPAPER_DSH_ENGINES).length
+    disabledEngines: !!js >-
+      ['ddg','ddg-lite','bing','baidu','searxng','exa','tavily','firecrawl',
+       'parallel','keenable','anysearch','you','perplexity','serpbase','serply',
+       'deepseek-official','deepseek-tools','kimi','aliyun','doubao','openai',
+       'gemini','claude','zhihu_global','zhihu_site']
+        .filter(engine => !JSON.parse(process.env.NEWSPAPER_DSH_ENGINES).includes(engine))
+- insert:
+    - id: newspaper-feed
+      name: ./news-feed.mjs
+- id: tool-subagent
+  config:
+    provider: spawn
+    toolName: subagent
+    maxDepth: 1
+- id: tool-subagent-fork
+  disabled: true
+- id: tool-agent-team
+  disabled: true
+- id: tool-workflow
+  disabled: true
+- id: session-title-llm
+  disabled: true
+- id: tool-bash
+  disabled: true
+- id: tool-pwsh
+  disabled: true
+- id: tool-fs
+  disabled: true
+- id: tool-fs-search
+  disabled: true
+- id: tool-jobs
+  disabled: true
+- id: tool-skill
+  disabled: true

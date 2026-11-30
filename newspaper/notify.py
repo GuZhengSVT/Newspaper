@@ -120,7 +120,7 @@ def deliver(settings: Settings, store: Store) -> dict:
     if uncertain:result['uncertain']=uncertain
     for row in rows:
         channel = row["channel"]
-        if not delivery_ready(settings, store, [row['day']]):
+        if not delivery_ready(settings):
             continue
         if not settings.values.get("notifications", {}).get(channel, {}).get("enabled", False):
             continue

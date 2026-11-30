@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import json
-import shutil
 from datetime import date, datetime, timedelta
 
 from .config import Settings
-from .publish import build, render_inputs
+from .publish import build
 from .storage import Store, expiry, utcnow
+from .trash import trash
 
 
 DAILY_CLEAN_DATE = 'daily-clean-date'
@@ -54,24 +54,24 @@ def clean(settings: Settings, store: Store, now: float | None = None) -> dict:
                 or not (current / 'site-manifest.json').is_file()
                 or not (current / 'index.html').is_file()
                 or saved.get('release') != current.resolve().name
-                or saved.get('inputs') != render_inputs(settings, entries, today)):
+                or saved.get('date') != today):
             published = build(settings, store, now)
     except Exception as exc:
         build_error = exc
         if expired_days:
             for name in ('index.html', 'feed.xml', 'search.json', 'site-version.txt', 'site-manifest.json'):
-                (current / name).unlink(missing_ok=True)
+                trash(current / name)
             for path in current.glob('feed-*.xml'):
-                path.unlink()
-            shutil.rmtree(current / "archive", ignore_errors=True)
+                trash(path)
+            trash(current / 'archive')
             for day in expired_days:
-                shutil.rmtree(current / "daily" / day, ignore_errors=True)
-                shutil.rmtree(current / "downloads" / day, ignore_errors=True)
+                trash(current / 'daily' / day)
+                trash(current / 'downloads' / day)
                 for suffix in ["md", "json"]:
-                    (current / "downloads" / f"{day}.{suffix}").unlink(missing_ok=True)
+                    trash(current / 'downloads' / f'{day}.{suffix}')
     for directory in (settings.web / 'releases').iterdir():
         if directory != current.resolve():
-            shutil.rmtree(directory)
+            trash(directory)
     # Include orphan directories from crashes or interrupted generation.
     removed = []
     for directory in (settings.data / "editions").iterdir():
@@ -81,7 +81,7 @@ def clean(settings: Settings, store: Store, now: float | None = None) -> dict:
         except ValueError:
             due = True
         if due:
-            shutil.rmtree(directory)
+            trash(directory)
             removed.append(directory.name)
     changes_before = store.db.total_changes
     store.db.execute("DELETE FROM notification_batches WHERE expires_at<=?", (now,))
@@ -100,10 +100,7 @@ def clean(settings: Settings, store: Store, now: float | None = None) -> dict:
             store.db.execute("VACUUM")
     # Caller holds the shared job lock. Nothing here can belong to an active run.
     for path in (settings.data / "tmp").iterdir():
-        if path.is_dir() and not path.is_symlink():
-            shutil.rmtree(path)
-        else:
-            path.unlink()
+        trash(path)
     if build_error is not None:
         raise RuntimeError("Website maintenance could not finish the build") from build_error
     return {"removed": removed, **published}

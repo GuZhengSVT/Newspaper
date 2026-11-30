@@ -109,16 +109,3 @@ def jobs(settings, now: datetime, manual: bool = False) -> list[tuple[dict,dict]
                 job['name']+=' · 手动刊'
             result.append((job,window))
     return result
-
-
-def scope_publication_history(settings, store):
-    """Keep retained deduplication history when migrating cadence-wide tasks to boards."""
-    rows=store.db.execute('''select p.day,p.task_id from publication_tasks p join editions e on e.day=p.day
-        where e.expires_at>?''', (datetime.now(settings.timezone).timestamp(),)).fetchall()
-    for row in rows:
-        doc=store.document(row['day'])
-        if not doc.get('window_end'):continue
-        section_ids={s['id'] for s in doc['sections']}
-        match=next((j for j,w in jobs(settings,datetime.fromisoformat(doc['window_end']))
-                    if set(j['sections'])==section_ids),None)
-        if match and match['task_id']!=row['task_id']:store.set_task(row['day'],match['task_id'])

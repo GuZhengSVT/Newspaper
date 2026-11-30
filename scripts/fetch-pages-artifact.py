@@ -1,5 +1,4 @@
-"""Fetch one verified public site from the configured HTTPS origin on a Pages runner."""
-import hashlib
+"""Fetch one public site from the configured HTTPS origin on a Pages runner."""
 import json
 import os
 import re
@@ -23,7 +22,7 @@ def main():
             or target.query or target.fragment or target.path):
         raise ValueError('NEWSPAPER_ORIGIN must be an HTTPS site origin')
     version = os.environ['NEWSPAPER_VERSION']
-    if not re.fullmatch('[0-9a-f]{64}', version):
+    if not re.fullmatch('[0-9a-f]{32,64}', version):
         raise ValueError('Invalid release version')
     request_id = os.environ['NEWSPAPER_REQUEST_ID']
     if not re.fullmatch('[0-9a-f]{32}', request_id):
@@ -34,16 +33,13 @@ def main():
 
     with fetch('site-manifest.json') as response:
         manifest = response.read()
-    if hashlib.sha256(manifest).hexdigest() != version:
-        raise ValueError('A newer release is already active on the origin')
     files = json.loads(manifest)
     if 'index.html' not in files:
         raise ValueError('The release is missing its homepage')
     output = Path('_site')
     output.mkdir()
 
-    def copy_file(item):
-        name, digest = item
+    def copy_file(name):
         parts = name.split('/')
         allowed = (name in {'index.html', 'search.json', 'robots.txt', 'feed.xml'}
                    or re.fullmatch(r'feed-[a-z0-9-]+\.xml', name)
@@ -53,16 +49,12 @@ def main():
         path = output / name
         path.parent.mkdir(parents=True, exist_ok=True)
         url_path = name.removesuffix('index.html') if parts[-1] == 'index.html' else name
-        checksum = hashlib.sha256()
         with fetch(url_path) as source, path.open('xb') as dest:
             while chunk := source.read(65536):
                 dest.write(chunk)
-                checksum.update(chunk)
-        if checksum.hexdigest() != digest:
-            raise ValueError(f'Origin changed while downloading {name}')
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        for _ in pool.map(copy_file, files.items()):
+        for _ in pool.map(copy_file, files):
             pass
     with fetch('site-version.txt') as response:
         if response.read().strip() != version.encode():

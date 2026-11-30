@@ -47,7 +47,7 @@
       <h3 class="accent rule" style="margin:28px 0 22px;padding:8px 0;border-top:1px solid #cdc7ba;border-bottom:1px solid #cdc7ba;font-size:17px;line-height:1.6;letter-spacing:2px;color:#6f302b;">{{ section.name }}</h3>
       {% for article in section.articles %}
       <div class="rule" style="margin:0 0 26px;padding:0 0 24px;border-bottom:1px solid #cdc7ba;">
-        {% if section.bilingual %}<h4 lang="en" class="mail-headline ink" style="margin:0 0 12px;font-family:{{ latin }}, serif;font-size:25px;line-height:1.35;color:#24231f;">{{ article.bilingual.title_en }}</h4>{% endif %}
+        {% if section.bilingual and article.bilingual %}<h4 lang="en" class="mail-headline ink" style="margin:0 0 12px;font-family:{{ latin }}, serif;font-size:25px;line-height:1.35;color:#24231f;">{{ article.bilingual.title_en }}</h4>{% endif %}
         <h4 class="mail-headline ink" style="margin:0 0 12px;font-size:24px;line-height:1.55;font-weight:700;color:#24231f;">{{ article.title }}</h4>
         <p class="muted" style="margin:0 0 20px;{{ small }}">{{ article.time }}{% if article.importance %} · {{ article.importance }} · 可靠性 {{ article.reliability }}{% endif %}{% if article.follow_up %} · 进展{% endif %}{% for label in article.evidence_labels %} · {{ label }}{% endfor %}</p>
         {% if section.bilingual %}
@@ -62,7 +62,8 @@
         {% endif %}
         {% if article.image %}
         <div style="margin:20px 0 16px;">
-          <img src="{{ article.image.url }}" alt="{{ article.image.caption }}" width="{{ [article.image.width, 664]|min }}" border="0" style="display:block;width:100%;max-width:{{ [article.image.width, 664]|min }}px;height:auto;">
+          {% set image_width = [article.image.width|default(664), 664]|min %}
+          <img src="{{ article.image.url }}" alt="{{ article.image.caption }}" width="{{ image_width }}" border="0" style="display:block;width:100%;max-width:{{ image_width }}px;height:auto;">
           <p class="muted" style="margin:8px 0 0;{{ small }}">{{ article.image.caption }} · <a class="accent" href="{{ article.image.source_url }}" style="color:#6f302b;text-decoration:underline;">图片来源</a></p>
         </div>
         {% endif %}

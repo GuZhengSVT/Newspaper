@@ -13,7 +13,7 @@
     <div class="news-body chinese-body">{% for paragraph in article.paragraphs %}<p>{{ paragraph }}</p>{% endfor %}</div>
     {% if article.bilingual %}<div class="news-body bilingual-body" hidden>{% for pair in article.bilingual_paragraphs %}<div class="translation-pair"><p lang="en">{{ pair.en }}</p><p lang="zh-CN">{{ pair.zh }}</p></div>{% endfor %}</div>{% endif %}
     {% if article.image %}<figure class="story-image">
-      <img src="{{ article.image.url }}" alt="{{ article.image.caption }}" width="{{ article.image.width }}" height="{{ article.image.height }}" loading="lazy" decoding="async" referrerpolicy="no-referrer">
+      <img src="{{ article.image.url }}" alt="{{ article.image.caption }}"{% if article.image.width and article.image.height %} width="{{ article.image.width }}" height="{{ article.image.height }}"{% endif %} loading="lazy" decoding="async" referrerpolicy="no-referrer">
       <figcaption>{{ article.image.caption }} · <a href="{{ article.image.source_url }}" target="_blank" rel="noopener noreferrer">图片来源</a></figcaption>
     </figure>{% endif %}
     {% if article.prior_articles %}<p class="story-sources">{% for prior in article.prior_articles %}<a href="{{ prior.url }}" title="{{ prior.title }}">{{ prior.label }} · {{ prior.title }}</a>{% endfor %}</p>{% endif %}

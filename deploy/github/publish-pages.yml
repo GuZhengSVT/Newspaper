@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: SHA-256 of the origin site manifest
+        description: Identifier of the current site build on the origin
         required: true
         type: string
       request_id:

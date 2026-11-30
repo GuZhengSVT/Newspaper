@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
 import os
 import re
@@ -21,6 +20,7 @@ from markupsafe import Markup
 from .config import ROOT, TZ, Settings
 from .storage import Store, atomic_json, utcnow
 from .reading import report_view
+from .trash import trash
 
 MARKDOWN = MarkdownIt("commonmark", {"html": False})
 LABELS = {"official_statement": "官方发布", "single_source": "单一来源", "corroborated": "多源核实"}
@@ -99,25 +99,6 @@ def homepage_columns(settings: Settings, editions: list, documents: dict, today:
     return columns
 
 
-def render_inputs(settings, entries, today):
-    # Use metadata for large fonts and retained reports on the idle cleanup path.
-    paths = [p for folder in ('static', 'templates') for p in (ROOT / folder).rglob('*') if p.is_file()]
-    paths.extend((ROOT / 'newspaper').glob('*.py'))
-    for entry in entries:
-        directory = settings.data / 'editions' / entry['day']
-        paths.append(directory / 'report.json')
-        if entry['legacy']:
-            paths.append(directory / 'report.md')
-    stamps = []
-    for path in sorted(paths):
-        stat = path.stat()
-        stamps.append((str(path), stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns))
-    options = {k: settings.values.get(k) for k in ('project', 'editions', 'sections', 'homepage')}
-    public_rows = [(e['day'], e['title'], e['summary'], e['legacy']) for e in entries]
-    data = json.dumps([today, settings.base_url, options, public_rows, stamps], sort_keys=True, default=str)
-    return hashlib.sha256(data.encode()).hexdigest()
-
-
 def build(settings: Settings, store: Store, now: float | None = None) -> dict:
     now = utcnow().timestamp() if now is None else now
     entries = store.editions(now)
@@ -130,8 +111,7 @@ def build(settings: Settings, store: Store, now: float | None = None) -> dict:
     release = settings.web / "releases" / uuid.uuid4().hex
     release.mkdir(parents=True)
     env = Environment(loader=FileSystemLoader(ROOT / "templates"), autoescape=select_autoescape(["html", "xml"]))
-    env.globals['asset_version'] = hashlib.sha256(
-        (ROOT / 'static/site.css').read_bytes() + (ROOT / 'static/site.js').read_bytes()).hexdigest()[:12]
+    env.globals['asset_version'] = release.name
     env.globals['labels'] = LABELS
     env.globals['site_name'] = settings.values.get('project',{}).get('name','Newspaper')
     env.globals['timezone_label'] = settings.values.get('project',{}).get('timezone', 'Asia/Shanghai')
@@ -222,22 +202,20 @@ def build(settings: Settings, store: Store, now: float | None = None) -> dict:
                     ch.remove(item)
             (release / ("feed-" + edition["id"] + ".xml")).write_bytes(tostring(feed, encoding="utf-8", xml_declaration=True))
         (release / "robots.txt").write_text("User-agent: *\nDisallow: /downloads/\nDisallow: /search.json\n")
-        from .publication import write_manifest, matches_current
-        version = write_manifest(release)
-        changed = not matches_current(settings, version)
-        if changed:
-            link = settings.web / (".current-" + uuid.uuid4().hex)
-            link.symlink_to(release.relative_to(settings.web), target_is_directory=True)
-            os.replace(link, settings.web / "current")
+        from .publication import write_release
+        version = write_release(release)
+        link = settings.web / ('.current-' + release.name)
+        link.symlink_to(release.relative_to(settings.web), target_is_directory=True)
+        os.replace(link, settings.web / 'current')
     except BaseException:
-        shutil.rmtree(release, ignore_errors=True)
+        trash(release)
         raise
     # Keep one complete release. Old builds must not bypass data retention.
     active = (settings.web / 'current').resolve()
     for old in (settings.web / "releases").iterdir():
         if old != active:
-            shutil.rmtree(old)
+            trash(old)
     # A crash after switching current will cause the next cleanup to rebuild once.
     atomic_json(settings.data / 'site-inputs.json', {
-        'release': active.name, 'inputs': render_inputs(settings, entries, today)})
-    return {"editions": len(entries), "release": active.name, "version": version, "changed": changed}
+        'release': active.name, 'date': today})
+    return {"editions": len(entries), "release": active.name, "version": version, "changed": True}

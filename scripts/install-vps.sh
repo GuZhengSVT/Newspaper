@@ -45,8 +45,7 @@ if [ -z "$site_source" ]; then
   fi
 fi
 units=(newspaper.service newspaper.timer newspaper-clean.service newspaper-clean.timer
-       newspaper-notify.service newspaper-notify.timer newspaper-publish.service newspaper-publish.timer
-       newspaper-translate.service newspaper-translate.timer)
+       newspaper-notify.service newspaper-notify.timer newspaper-publish.service newspaper-publish.timer)
 for unit in "${units[@]}"; do
   [ -f "deploy/$unit" ] || fail "The release is missing deploy/$unit"
 done

@@ -13,26 +13,17 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parent.parent
 TZ = ZoneInfo("Asia/Shanghai")
 CONFIG_VERSION = 1
-PROMPT_STAGES = {"collect", "compress", "coordinate", "edit", "editorial", "illustrate",
-                 "plan", "repair", "review", "select", "translate"}
+PROMPT_STAGES = {"collect", "compress", "edit", "editorial", "plan", "repair", "review", "select"}
+DEFAULT_SEARCH_ENGINES = ["bing", "keenable", "exa"]
 SEARCH_ENGINES = {"ddg", "bing", "exa", "tavily", "firecrawl", "parallel", "keenable", "anysearch"}
-BOUNDED_ENGINES = {"ddg", "bing", "exa", "keenable", "anysearch"}
-BOUNDED_ENGINE_DEFAULTS = ["bing", "keenable", "exa"]
-HARNESS_ENGINE_DEFAULTS = ["ddg", "bing", "exa"]
-SEARCH_LIMITS = {
-    "max_queries_per_edition": (40, 1, 40),
-    "max_candidates_per_edition": (12, 1, 100),
-    "max_fetches_per_edition": (24, 1, 100),
-    "max_sources_per_section": (8, 1, 100),
-    "queries_per_section": (3, 1, 8),
-    "timeout_seconds": (35, 1, 600),
-    "collection_timeout_seconds": (300, 1, 3600),
-}
-MODEL_LIMITS = {"timeout_seconds": (180, 1, 3600), "max_tokens": (12000, 1, 1000000)}
-DISCOVERY_LIMITS = {
-    "max_indexes_per_edition": (32, 1, 128), "max_links_per_index": (15, 1, 30),
-    "max_gap_queries": (3, 0, 40), "max_previews_per_section": (24, 1, 60),
-}
+DEFAULT_CONTEXT_WINDOW = 1_048_576
+DEFAULT_MAX_TOKENS = 262_144
+DEFAULT_COLLECTION_TIMEOUT = 1200
+DEFAULT_REASONING_EFFORT = "high"
+REASONING_EFFORTS = {"off": None, "low": "low", "high": "high", "max": "max"}
+MODEL_LIMITS = {"timeout_seconds": (180, 1, 3600),
+                "context_window": (DEFAULT_CONTEXT_WINDOW, 1, 10_000_000),
+                "max_tokens": (DEFAULT_MAX_TOKENS, 1, 1_000_000)}
 
 
 class ConfigError(ValueError):
@@ -119,15 +110,14 @@ class Settings:
     web: Path
     base_url: str
     _prompts: dict = field(default_factory=dict, repr=False, compare=False)
-    _bundled_prompts: dict = field(default_factory=dict, repr=False, compare=False)
 
     @classmethod
     def load(cls, path: str | None = None) -> "Settings":
         config_path = Path(path or os.environ.get("NEWSPAPER_CONFIG", "/etc/newspaper/config.toml"))
         values = read_config(config_path, "runtime configuration")
         allowed = {"config_version", "project_file", "accounts_file", "data_dir", "web_dir", "base_url",
-                   "retention_days", "publication", "translation", "model", "search", "notifications",
-                   "project", "editions", "sections", "schedule", "homepage", "prompts", "discovery",
+                   "retention_days", "publication", "model", "search", "notifications",
+                   "project", "editions", "sections", "schedule", "homepage", "prompts",
                    "publication_timezones"}
         if values.keys() - allowed:
             raise ConfigError("Unknown setting at the root of the runtime configuration")
@@ -143,7 +133,7 @@ class Settings:
         if project_path:
             project_path = (config_path.parent / project_path).resolve()
             project = read_config(project_path, "project configuration")
-            allowed = {'project','groups','sections','schedule','homepage','prompts','discovery','publication_timezones'}
+            allowed = {'project','groups','sections','schedule','homepage','prompts','publication_timezones'}
             if project.keys() - allowed:
                 raise ConfigError("Unknown setting at the root of the project configuration")
             values.update({k:v for k,v in project.items() if k != 'groups'})
@@ -168,16 +158,9 @@ class Settings:
         model = values.get("model", {})
         if result.sections:
             required = {"id", "base_url"}
-            if values.get("search", {}).get("mode") != "bounded":
-                required.add("provider")
             if missing := required - model.keys():
                 raise ConfigError(f"Missing model fields: {', '.join(sorted(missing))}")
         result._prompts.update(result.read_prompts())
-        for stage in PROMPT_STAGES:
-            try:
-                result._bundled_prompts[stage] = result.bundled_prompt(stage)
-            except (OSError, UnicodeError):
-                raise ConfigError(f"Cannot read bundled {stage} prompt as UTF-8") from None
         return result
 
     @property
@@ -202,7 +185,7 @@ class Settings:
         configured = [{**g,'sections':[sid for sid in g['sections'] if sid in enabled]} for g in raw if g.get('enabled',True)]
         if raw and not configured and not self.sections:return []
         if not configured:
-            return [{"id": "daily" if self.values.get("search", {}).get("mode") == "bounded" else "", "name": "日报", "sections": [s["id"] for s in self.sections]}]
+            return [{"id": "", "name": "日报", "sections": [s["id"] for s in self.sections]}]
         ids = [e["id"] for e in configured]
         if len(ids) != len(set(ids)) or any(not re.fullmatch(r"[a-z][a-z0-9-]{0,40}", i) for i in ids):
             raise ValueError("Invalid or duplicate edition id")
@@ -211,10 +194,6 @@ class Settings:
         if len(set(assigned)) != len(assigned) or set(assigned) != section_ids:
             raise ValueError("Each enabled section must belong to exactly one edition")
         return configured
-
-    def for_edition(self, edition: dict) -> "Settings":
-        ids = set(edition["sections"])
-        return replace(self, values={**self.values, "sections": [s for s in self.sections if s["id"] in ids]})
 
     def for_preview(self, output: Path) -> "Settings":
         if output.is_symlink():
@@ -237,8 +216,6 @@ class Settings:
     def effective(self) -> dict:
         model = self.values.get("model", {})
         search = self.values.get("search", {})
-        discovery = self.values.get("discovery", {})
-        translation = self.values.get("translation", {})
         notifications = self.values.get("notifications", {})
         publication = self.values.get("publication", {})
         return {
@@ -250,19 +227,15 @@ class Settings:
             "publication": {"mode": publication.get("mode", "local"),
                             "pages_target_configured": bool(publication.get("repository")),
                             "pages_credentials_configured": bool(os.environ.get("NEWSPAPER_PAGES_TOKEN"))},
-            "model": {"coordination": model.get("coordination", "model"),
-                      "manager_reasoning_effort": model.get("manager_reasoning_effort", "max"),
-                      "worker_reasoning_effort": model.get("worker_reasoning_effort", "low"),
+            "workflow": "dsh",
+            "model": {"reasoning_effort": model.get("reasoning_effort", DEFAULT_REASONING_EFFORT),
+                      "reasoning_efforts": list(REASONING_EFFORTS),
+                      "transport": "sse",
                       "credentials_configured": bool(os.environ.get(model.get("api_key_env", "NEWSPAPER_API_KEY"))),
-                      "max_tokens_per_edition": model.get("max_tokens_per_edition"),
                       **{key: model.get(key, spec[0]) for key, spec in MODEL_LIMITS.items()}},
-            "search": {"mode": search.get("mode", "harness"),
-                       "engines": search.get("engines", BOUNDED_ENGINE_DEFAULTS if search.get("mode") == "bounded"
-                                             else HARNESS_ENGINE_DEFAULTS),
-                       **{key: search.get(key, spec[0]) for key, spec in SEARCH_LIMITS.items()}},
-            "discovery": {key: discovery.get(key, spec[0]) for key, spec in DISCOVERY_LIMITS.items()},
-            "translation": {"enabled": translation.get("enabled", False),
-                            "publish": translation.get("publish", "together")},
+            "search": {"engines": search.get("engines", DEFAULT_SEARCH_ENGINES),
+                       "collection_timeout_seconds": search.get("collection_timeout_seconds", DEFAULT_COLLECTION_TIMEOUT)},
+            "translation": {"stage": "reviewer", "publish": "together"},
             "notifications": {"mode": notifications.get("mode", "legacy"),
                               "email_enabled": notifications.get("email", {}).get("enabled", False),
                               "telegram_enabled": notifications.get("telegram", {}).get("enabled", False),
@@ -272,7 +245,7 @@ class Settings:
     def validate(self) -> None:
         from .schedule import validate_schedule
         from .accounts import accounts, account_mode
-        for name in ("project", "schedule", "homepage", "prompts", "discovery", "translation", "model",
+        for name in ("project", "schedule", "homepage", "prompts", "model",
                      "search", "notifications", "publication", "publication_timezones"):
             if not isinstance(self.values.get(name, {}), dict):
                 raise ConfigError(f"{name} must be a table")
@@ -303,26 +276,16 @@ class Settings:
                 raise ValueError('Failure alerts require one known account_id')
         if account_mode(self) and not (self.values.get('project') or 'schedule' in self.values):
             raise ValueError('Account notifications require a project or schedule')
-        if type(self.values.get('translation',{}).get('enabled',False)) is not bool:
-            raise ValueError('Translation enabled must be boolean')
-        if any(value for a in accounts(self) for value in a['options'].values()) and not self.values.get('translation',{}).get('enabled',False):
-            raise ValueError('Bilingual subscriptions require translation.enabled')
         try:
             self.timezone
         except (KeyError, ValueError, TypeError):
             raise ConfigError("project.timezone must be a valid IANA time zone") from None
         self.editions  # Validate group/section assignment before any work begins.
         model = self.values.get('model', {})
-        if model.keys() - (MODEL_LIMITS.keys() | {"coordination", "provider", "id", "base_url", "api_key_env",
-                                                 "manager_reasoning_effort", "worker_reasoning_effort",
-                                                 "retry_delays_seconds", "max_tokens_per_edition"}):
+        if model.keys() - (MODEL_LIMITS.keys() | {"provider", "id", "base_url", "api_key_env", "reasoning_effort"}):
             raise ConfigError("Unknown model setting")
-        validate_choice("model", model, "coordination", ("model", "configured"))
+        validate_choice("model", model, "reasoning_effort", tuple(REASONING_EFFORTS))
         validate_limits("model", model, MODEL_LIMITS)
-        if "max_tokens_per_edition" in model and (
-            type(model["max_tokens_per_edition"]) is not int or model["max_tokens_per_edition"] < 1
-        ):
-            raise ConfigError("model.max_tokens_per_edition must be a positive integer")
         if "base_url" in model:
             check_url(model["base_url"], "model.base_url")
         for name in ("provider", "id"):
@@ -331,35 +294,15 @@ class Settings:
         key_env = model.get("api_key_env", "NEWSPAPER_API_KEY")
         if not isinstance(key_env, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key_env):
             raise ConfigError("model.api_key_env must be an environment variable name")
-        delays = model.get("retry_delays_seconds", [15, 60])
-        if not isinstance(delays, list) or len(delays) != 2 or any(
-            type(value) is not int or not 0 <= value <= 600 for value in delays
-        ):
-            raise ConfigError("model.retry_delays_seconds must contain two integers from 0 to 600")
-        if model.get('manager_reasoning_effort', 'max') != 'max' or model.get('worker_reasoning_effort', 'low') != 'low':
-            raise ValueError('Board coordinators require max reasoning and task workers require low reasoning')
         search = self.values.get("search", {})
-        if search.keys() - (SEARCH_LIMITS.keys() | {"mode", "engines"}):
+        if search.keys() - {"engines", "collection_timeout_seconds"}:
             raise ConfigError("Unknown search setting")
-        validate_choice("search", search, "mode", ("harness", "bounded"))
-        validate_limits("search", search, SEARCH_LIMITS)
-        bounded = search.get("mode") == "bounded"
-        supported = BOUNDED_ENGINES if bounded else SEARCH_ENGINES
-        engines = search.get("engines", BOUNDED_ENGINE_DEFAULTS if bounded else HARNESS_ENGINE_DEFAULTS)
+        validate_limits("search", search, {"collection_timeout_seconds": (DEFAULT_COLLECTION_TIMEOUT, 1, 3600)})
+        engines = search.get("engines", DEFAULT_SEARCH_ENGINES)
         if not isinstance(engines, list) or not engines or any(
-            not isinstance(engine, str) or engine not in supported for engine in engines
+            not isinstance(engine, str) or engine not in SEARCH_ENGINES for engine in engines
         ) or len(set(engines)) != len(engines):
-            raise ConfigError(f"search.engines must list distinct engines from {', '.join(sorted(supported))}")
-        if bounded and len(engines) > 3:
-            raise ConfigError("Bounded search supports at most three engines")
-        discovery = self.values.get("discovery", {})
-        if discovery.keys() - DISCOVERY_LIMITS.keys():
-            raise ConfigError("Unknown discovery setting")
-        validate_limits("discovery", discovery, DISCOVERY_LIMITS)
-        translation = self.values.get("translation", {})
-        if translation.keys() - {"enabled", "publish"}:
-            raise ConfigError("Unknown translation setting")
-        validate_choice("translation", translation, "publish", ("together", "chinese_first"))
+            raise ConfigError("search.engines must list distinct supported engines")
         publication = self.values.get("publication", {})
         if publication.keys() - {"mode", "repository", "ref"}:
             raise ConfigError("Unknown publication setting")
@@ -394,8 +337,9 @@ class Settings:
             if not set(rules.get('importance',['重大','重要'])) <= {'重大','重要'}:raise ValueError('Invalid importance filter')
             if not set(rules.get('reliability',['A','B'])) <= {'A','B'}:raise ValueError('Invalid reliability filter')
             for source in section.get('sources',[]):
-                from .research import source_url
-                source_url(source['url'])
+                url = urlsplit(source["url"])
+                if url.scheme != "https" or not url.hostname or url.username is not None or url.password is not None:
+                    raise ConfigError("Section source needs an HTTPS URL without credentials")
                 if source.get('kind','index') not in {'index','rss','page'}:raise ValueError('Invalid source kind')
                 if type(source.get('enabled',True)) is not bool:raise ValueError('Source enabled must be boolean')
                 if type(source.get("required", False)) is not bool:
@@ -422,7 +366,7 @@ class Settings:
         if any(not isinstance(value, str) for value in cfg.values()):
             raise ConfigError("Project prompts and prompt paths must be strings")
         result = {}
-        for stage in PROMPT_STAGES:
+        for stage in sorted(PROMPT_STAGES):
             text = cfg.get(stage, "")
             file = cfg.get(stage + "_file")
             if file:
@@ -430,20 +374,12 @@ class Settings:
                     text += "\n" + (Path(self.values.get("_project_dir", ".")) / file).read_text(encoding="utf-8")
                 except (OSError, UnicodeError, ValueError):
                     raise ConfigError(f"Cannot read prompts.{stage}_file as UTF-8") from None
-            result[stage] = text
+            if text:
+                result[stage] = text
         return result
 
-    def prompt_text(self, stage: str, sections: list[dict] | None = None) -> str:
-        text = (self._prompts or self.read_prompts()).get(stage, "")
-        for section in sections if sections is not None else self.sections:
-            instruction=section.get('prompts',{}).get(stage,'')
-            if instruction:text += '\n仅适用于板块 '+section['id']+'（'+section['name']+'）：'+instruction
-        return text
-
-    def bundled_prompt(self, stage: str) -> str:
-        if stage in self._bundled_prompts:
-            return self._bundled_prompts[stage]
-        return (ROOT / "prompts" / f"{stage}.md").read_text(encoding="utf-8")
+    def editorial_prompts(self) -> dict:
+        return self._prompts or self.read_prompts()
 
     def prepare(self) -> None:
         for path in [self.data, self.data / "editions", self.data / "tmp", self.web, self.web / "releases"]:

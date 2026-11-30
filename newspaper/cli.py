@@ -5,46 +5,16 @@ import json
 import os
 import shutil
 import sys
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 
 from .config import CONFIG_VERSION, ROOT, ConfigError, Settings, release_info
 from .notify import deliver, readiness
-from .pipeline import generate, import_legacy
+from .pipeline import generate
 from .publish import build
 from .retention import clean, clean_daily
 from .storage import Store, lock
 from .alerts import COMMANDS, record_command, process_failure_alerts
-
-
-def section_metrics(settings: Settings, store: Store) -> dict:
-    remaining = {section["id"] for section in settings.sections}
-    result = {}
-    keys = ("indexes_read", "window_links", "originals_fetched", "verified", "published")
-    for row in store.db.execute(
-        """SELECT day,finished_at,metrics FROM runs WHERE status='published' AND finished_at IS NOT NULL
-           ORDER BY finished_at DESC,id DESC"""
-    ):
-        if not remaining:
-            break
-        try:
-            metrics = json.loads(row["metrics"])
-        except (ValueError, TypeError):
-            continue
-        sections = metrics.get("sections") if isinstance(metrics, dict) else None
-        if not isinstance(sections, dict):
-            continue
-        for section_id in sorted(remaining.intersection(sections)):
-            counts = sections[section_id]
-            if not isinstance(counts, dict) or not all(
-                type(counts.get(key)) is int and counts[key] >= 0 for key in keys
-            ):
-                continue
-            result[section_id] = {"publication": row["day"],
-                                  "sampled_at": datetime.fromtimestamp(row["finished_at"], timezone.utc).isoformat(),
-                                  **{key: counts[key] for key in keys}}
-            remaining.remove(section_id)
-    return result
 
 
 def main() -> int:
@@ -65,13 +35,9 @@ def main() -> int:
         command.add_argument("--cutoff", type=datetime.fromisoformat,
                              help="Explicit timezone-aware cutoff for today's issue; defaults to noon")
     for cmd in ["build", "clean", "notify", "publish-site", "status", "doctor", "schedule", "check-config",
-                "settings", "accounts", "translate"]:
+                "settings", "accounts"]:
         command_parser=commands.add_parser(cmd)
         if cmd=='schedule':command_parser.add_argument('--manual',action='store_true',help='List all enabled tasks, including future schedules')
-        if cmd == "translate":
-            command_parser.add_argument("--pending", action="store_true", help="Continue pending Chinese-first translations")
-    legacy = commands.add_parser("import-legacy")
-    legacy.add_argument("directory", type=Path)
     args = parser.parse_args()
     try:
         settings = Settings.load(args.config)
@@ -148,20 +114,11 @@ def main() -> int:
                     result = clean(settings, store)
                 elif args.command == "notify":
                     result = deliver(settings, store)
-                elif args.command == 'translate':
-                    from .translation import resume_translations
-                    result = resume_translations(settings, store, manual=not args.pending)
-                    if result['failed']:
-                        result['state'] = 'partial_failure'
-                elif args.command == "import-legacy":
-                    result = import_legacy(settings, store, args.directory)
                 else:
                     from .publication import status
-                    from .model import model_usage
                     result = {"published": len(store.editions()), "sections": len(settings.sections),
                               "publication": status(settings), "release": release, "config_version": CONFIG_VERSION,
-                              "section_metrics": section_metrics(settings, store),
-                              "model_token_usage": model_usage(settings, store),
+                              "workflow": "dsh",
                               "notifications": [dict(r) for r in store.db.execute("SELECT channel,state,count(*) AS count FROM deliveries GROUP BY channel,state")],
                               "task_notifications": [dict(r) for r in store.db.execute("SELECT batch_id,channel,state,attempts,last_error FROM notification_outbox")],
                               "account_notifications": [dict(r) for r in store.db.execute("SELECT batch_id,account_id,channel,state,attempts,progress,last_error FROM account_outbox")],

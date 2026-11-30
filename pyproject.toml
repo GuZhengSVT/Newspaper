@@ -9,7 +9,7 @@ description = "A self-hosted, evidence-based daily newspaper with Markdown, a st
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
-dependencies = ["httpx>=0.28,<1", "Jinja2>=3.1,<4", "jsonschema>=4.23,<5", "markdown-it-py>=3,<5"]
+dependencies = ["httpx>=0.28,<1", "Jinja2>=3.1,<4", "markdown-it-py>=3,<5"]
 
 [project.scripts]
 newspaper = "newspaper.cli:main"

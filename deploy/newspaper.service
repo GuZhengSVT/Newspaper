@@ -1,5 +1,5 @@
 [Unit]
-Description=Newspaper collect, verify, build and notify
+Description=Newspaper DSH newsroom, build and notify
 Wants=network-online.target
 After=network-online.target
 StartLimitIntervalSec=0
@@ -13,10 +13,10 @@ Environment=PATH=/usr/local/bin:/usr/bin:/bin
 Environment=NEWSPAPER_CONFIG=/etc/newspaper/config.toml
 EnvironmentFile=/etc/newspaper/credentials.env
 ExecStart=/opt/Newspaper/.venv/bin/python -m newspaper.cli run
-TimeoutStartSec=50min
+TimeoutStartSec=70min
 KillMode=control-group
 SuccessExitStatus=75
-MemoryMax=512M
+MemoryMax=768M
 CPUQuota=150%
 Nice=10
 UMask=0027

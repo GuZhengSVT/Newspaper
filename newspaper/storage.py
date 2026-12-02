@@ -26,9 +26,12 @@ def edition_key(doc: dict) -> str:
     return day + ("/" + slug if slug else "")
 
 
+RETENTION_DAYS = 7
+
+
 def expiry(day: str, timezone=TZ) -> float:
-    # Rebuilds never extend retention. Keep the edition date and the next 29 dates.
-    return datetime.combine(date.fromisoformat(day.split("/")[0]) + timedelta(days=30), time(), timezone).timestamp()
+    # Rebuilds never extend retention. Keep the edition date and the next six dates.
+    return datetime.combine(date.fromisoformat(day.split("/")[0]) + timedelta(days=RETENTION_DAYS), time(), timezone).timestamp()
 
 
 def atomic_json(path: Path, value: dict) -> None:

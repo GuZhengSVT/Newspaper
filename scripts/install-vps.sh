@@ -44,7 +44,7 @@ if [ -z "$site_source" ]; then
     site_source="$app_dir/deploy/Caddyfile"
   fi
 fi
-units=(newspaper.service newspaper.timer newspaper-clean.service newspaper-clean.timer
+units=(newspaper.service newspaper.timer newspaper-alert@.service newspaper-clean.service
        newspaper-notify.service newspaper-notify.timer newspaper-publish.service newspaper-publish.timer)
 for unit in "${units[@]}"; do
   [ -f "deploy/$unit" ] || fail "The release is missing deploy/$unit"
@@ -141,6 +141,9 @@ done
 if [ -n "$caddy_stage" ]; then
   mv -f -- "$caddy_stage" /etc/caddy/newspaper.caddy
   caddy_stage=
+fi
+if systemctl is-enabled --quiet newspaper-clean.timer 2>/dev/null; then
+  systemctl disable --now newspaper-clean.timer
 fi
 systemctl daemon-reload
 printf '%s\n' 'Installed. Review the settings before starting services and enabling timers.'

@@ -83,6 +83,7 @@ def sync(repo, web, branch, day=None):
 
 def daily_sync(repo, branch):
     from newspaper.config import Settings
+    from newspaper.cycle import read_cycle
     from newspaper.retention import daily_cleanup_done
     from newspaper.schedule import jobs
     from newspaper.storage import Store
@@ -106,6 +107,9 @@ def daily_sync(repo, branch):
         if not daily_cleanup_done(settings, today):
             return
         day = today.isoformat()
+        cycle = read_cycle(settings)
+        if cycle and (cycle.get('date') != day or cycle.get('state') not in {'awaiting_release','complete'}):
+            return
         end_of_day = datetime.combine(today, time.max, settings.timezone)
         scheduled = [(job, window) for job, window in jobs(settings, end_of_day) if window['date'] == day]
         if not scheduled or not (settings.data / 'newspaper.sqlite').is_file():

@@ -6,14 +6,9 @@ Newspaper is a self-hosted newsroom. Configure the topics, sources and reporting
 
 ## How an edition is made
 
-Python determines which editions are due and starts one DeepSeek Harness (DSH) session per top-level board. Each board's lead agent handles all its due editions and starts three child agents in order.
+Three boards run concurrently. Python collects configured RSS feeds and websites and summarizes each candidate article in a fresh low-reasoning model request. One high-reasoning DSH editor per board reads the structured evidence, searches for additional reporting, selects stories and reviews the Chinese text once. The editor submits each approved article to the translation program. A fresh low-reasoning request translates it, and the program checks the bilingual submission and returns any corrections to the editor.
 
-1. **A reads the configured sources.** It opens RSS or Atom feeds, website indexes and original articles, then selects and summarizes the first set of stories.
-2. **B searches for additional news.** It uses the DSH search plugin to find and read original coverage, compares it with A's draft, and adds distinct stories or developments.
-3. **C reviews and translates.** It checks both drafts against their sources. The lead revises or removes stories with substantive problems and sends revisions back to C. C translates the approved Chinese draft into English.
-4. **The lead prepares the edition.** It assembles bilingual JSON with aligned paragraphs, citations and optional sourced images. Python reads the final output, builds and publishes the site, delivers notifications and removes expired issues.
-
-All model requests go through DSH over server-sent events (SSE). The profile uses stable prompt prefixes, compact handoffs and a search-result cache. It requests extended prefix-cache retention from the model provider, which determines cache support and hits. Editorial rules live in the [board prompt](prompts/board.md) and [shared newsroom prompt](prompts/newsroom.md).
+The daily run builds once after all due boards have receipts. Delivery waits for confirmation of the public release. The shared newsroom budget is 50 minutes within a one-hour production and delivery deadline. Three consecutive model errors cancel active work and alert the configured administrator.
 
 ## Quick start
 
@@ -33,7 +28,7 @@ cp .env.example credentials.env
 
 Set `model.base_url` and `model.id` in `config.local.toml`. The endpoint must provide streaming OpenAI-compatible chat completions with DeepSeek thinking options, and the model ID must match the provider's ID. Set `NEWSPAPER_API_KEY` in `credentials.env`, or use the variable named by `model.api_key_env`. Edit the sample boards and sources in `project.local.toml` for your publication.
 
-The example uses `deepseek-v4.1-flash` with a 1,048,576-token context and up to 262,144 output tokens. Match those limits to your provider. Set `model.reasoning_effort` to `off`, `low`, `high` or `max`. The default is `high`, and `off` disables thinking.
+The example uses `deepseek-v4.1-flash` with a 1,048,576-token context and up to 8,192 output tokens. Match those limits to your provider. Set `model.reasoning_effort` to `off`, `low`, `high` or `max`. The default is `high`, and `off` disables thinking.
 
 ```bash
 export NEWSPAPER_CONFIG="$PWD/config.local.toml"
@@ -66,13 +61,13 @@ To enable delivery, configure SMTP or the Telegram bot and its channel switch. I
 1. Run `make release REF=main` from a Git checkout to package the committed source. Extract the archive under `/opt` and run `make install` there. Put the pinned Node.js executable on the service's `PATH` (`/usr/local/bin:/usr/bin:/bin`).
 2. From the extracted directory, run `sudo bash scripts/install-vps.sh init`. The installer creates the service user, private settings and systemd units. Edit `/etc/newspaper/config.toml`, `project.local.toml`, `credentials.env` and, if needed, `accounts.local.toml` there. For an upgrade, stop the Newspaper timers, let active jobs finish, and run the installer with `upgrade` to use the existing settings and state.
 3. Serve `/srv/newspaper/current` with a static web server for `local` mode. For GitHub Pages, choose a workflow deployment (`pages`) or sync into an existing Pages branch (`pages_branch)). See the [website publication guide](docs/publication.zh-CN.md) for setup and confirmation.
-4. On a standard install, enable the generation, retention and notification timers with the command below. For Pages, also configure the publication timer and any branch sync service as described in the publication guide.
+4. On a standard install, enable the generation and notification timers with the command below. For Pages, also configure the publication timer and any branch sync service as described in the publication guide.
 
 ```bash
-sudo systemctl enable --now newspaper.timer newspaper-clean.timer newspaper-notify.timer
+sudo systemctl enable --now newspaper.timer newspaper-notify.timer
 ```
 
-SQLite and working files live under `/var/lib/newspaper` by default. The website uses an atomic `current` symlink and retains news for 30 calendar dates in the project timezone. Pages notifications wait for the public deployment to be confirmed. Use `journalctl -u newspaper.service` for service logs.
+SQLite and working files live under `/var/lib/newspaper` by default. The website uses an atomic `current` symlink and retains news for 7 calendar dates in the project timezone. Pages notifications wait for the public deployment to be confirmed. Use `journalctl -u newspaper.service` for service logs.
 
 ## License
 

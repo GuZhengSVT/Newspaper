@@ -17,8 +17,8 @@ PROMPT_STAGES = {"collect", "compress", "edit", "editorial", "plan", "repair", "
 DEFAULT_SEARCH_ENGINES = ["bing", "keenable", "exa"]
 SEARCH_ENGINES = {"ddg", "bing", "exa", "tavily", "firecrawl", "parallel", "keenable", "anysearch"}
 DEFAULT_CONTEXT_WINDOW = 1_048_576
-DEFAULT_MAX_TOKENS = 262_144
-DEFAULT_COLLECTION_TIMEOUT = 1200
+DEFAULT_MAX_TOKENS = 8192
+DEFAULT_COLLECTION_TIMEOUT = 3000
 DEFAULT_REASONING_EFFORT = "high"
 REASONING_EFFORTS = {"off": None, "low": "low", "high": "high", "max": "max"}
 MODEL_LIMITS = {"timeout_seconds": (180, 1, 3600),
@@ -151,8 +151,10 @@ class Settings:
         if data == web or data in web.parents or web in data.parents:
             raise ConfigError("News data and published website must be separate directories")
         url = check_url(values.get("base_url", "http://localhost"), "base_url")
-        if values.get("retention_days", 30) != 30:
-            raise ConfigError("retention_days must be 30")
+        if values.get("retention_days", 7) not in (7, 30):
+            raise ConfigError("retention_days must be 7")
+        # Migrate configurations from the fixed 30-day policy.
+        values["retention_days"] = 7
         result = cls(values, data, web, url)
         result.validate()
         model = values.get("model", {})
@@ -227,7 +229,9 @@ class Settings:
             "publication": {"mode": publication.get("mode", "local"),
                             "pages_target_configured": bool(publication.get("repository")),
                             "pages_credentials_configured": bool(os.environ.get("NEWSPAPER_PAGES_TOKEN"))},
-            "workflow": "dsh",
+            "workflow": "parallel_boards",
+            "retention_days": 7,
+            "summary": {"stage": "per_source", "reasoning_effort": "low"},
             "model": {"reasoning_effort": model.get("reasoning_effort", DEFAULT_REASONING_EFFORT),
                       "reasoning_efforts": list(REASONING_EFFORTS),
                       "transport": "sse",
@@ -235,7 +239,7 @@ class Settings:
                       **{key: model.get(key, spec[0]) for key, spec in MODEL_LIMITS.items()}},
             "search": {"engines": search.get("engines", DEFAULT_SEARCH_ENGINES),
                        "collection_timeout_seconds": search.get("collection_timeout_seconds", DEFAULT_COLLECTION_TIMEOUT)},
-            "translation": {"stage": "reviewer", "publish": "together"},
+            "translation": {"stage": "per_article", "reasoning_effort": "low", "publish": "together"},
             "notifications": {"mode": notifications.get("mode", "legacy"),
                               "email_enabled": notifications.get("email", {}).get("enabled", False),
                               "telegram_enabled": notifications.get("telegram", {}).get("enabled", False),
@@ -280,7 +284,8 @@ class Settings:
             self.timezone
         except (KeyError, ValueError, TypeError):
             raise ConfigError("project.timezone must be a valid IANA time zone") from None
-        self.editions  # Validate group/section assignment before any work begins.
+        if len(self.editions) > 3:
+            raise ConfigError("The newsroom supports up to three parallel boards")
         model = self.values.get('model', {})
         if model.keys() - (MODEL_LIMITS.keys() | {"provider", "id", "base_url", "api_key_env", "reasoning_effort"}):
             raise ConfigError("Unknown model setting")
@@ -297,7 +302,7 @@ class Settings:
         search = self.values.get("search", {})
         if search.keys() - {"engines", "collection_timeout_seconds"}:
             raise ConfigError("Unknown search setting")
-        validate_limits("search", search, {"collection_timeout_seconds": (DEFAULT_COLLECTION_TIMEOUT, 1, 3600)})
+        validate_limits("search", search, {"collection_timeout_seconds": (DEFAULT_COLLECTION_TIMEOUT, 1, 3000)})
         engines = search.get("engines", DEFAULT_SEARCH_ENGINES)
         if not isinstance(engines, list) or not engines or any(
             not isinstance(engine, str) or engine not in SEARCH_ENGINES for engine in engines

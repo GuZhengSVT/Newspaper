@@ -36,11 +36,13 @@ Pages 的构建任务从 HTTPS 源站下载本次清单中的文件，部署整�
 
 分支同步将过期的生成文件移入该服务用户的系统垃圾桶。若服务使用 `ProtectHome=read-only`，将垃圾桶目录加入 `ReadWritePaths`。
 
-通过 systemd drop-in 将 `newspaper.service` 的生产命令设为 `python -m newspaper.cli run --daily-clean`，并停用独立的 `newspaper-clean.timer`。生产任务从项目时区的 12:00 开始，在同一把任务锁内先完成当日清理，再处理排定的刊物。中文审稿和英文翻译由 DSH 在同一轮完成。分支同步等待清理、当天所有排定的双语刊物完成，再一次性推送站点。同步会保留仓库的 CNAME、README 和 Pages 设置，并随提交写入版本回执。
+生产定时器每天北京时间 12:00 启动。生产开始时统一将超过七个日历日的工作文件移入系统垃圾桶。三个版主并行工作，程序逐篇摘要和翻译，等待所有到期刊物的双语稿校验通过后只构建一次。每个来源从时间窗内优先取前三条不同链接。每个版主可补搜到期栏目数加两次（上限 12 次），补读原文额度是每栏三次、每板块至少六次。分支同步按日期检查远端提交，重试时复用已有提交。分支同步服务使用分钟定时器重试，设置 `Restart=no`、`TimeoutStartSec=5min` 和 `OnFailure=newspaper-alert@%n.service`，每次同步失败均可触发告警。
 
 启用 `newspaper-publish.timer`，由程序从读者域名读取这次发布的回执。通知任务会等待回执。暂停通知期间通过 `run --no-notify` 生产的刊物仍然跳过投递。
 
 ## 排查
+
+运行 `.venv/bin/python -m newspaper.model_status` 可按需检查模型连接。生产直接统计摘要、翻译和三个 DSH 会话真实模型请求的连续失败次数，任一成功响应清零，连续三次错误即停止当轮并通知管理员。状态与各阶段 token 数分别见 `daily-cycle.json` 和 `tmp/YYYY-MM-DD/usage.json`。网络或发布平台延误会触发一小时超时告警。修复后用 `run --daily-clean --retry-failed` 继续当天任务，已验收稿件和相同输入的逐篇模型结果会复用。
 
 | 现象 | 查看 |
 | --- | --- |

@@ -6,14 +6,9 @@ Newspaper 是可自托管的新闻生产和发布系统。在 Linux 服务器上
 
 ## 一期新闻怎样出刊
 
-Python 根据排期找出到期刊物，每个一级板块启动一个 DeepSeek Harness（DSH）会话。版主在同一会话主持本板块所有到期刊物，依次创建三个子 agent。
+三个一级板块并行。程序抓取配置中的 RSS 和网站，对候选原文逐篇使用 low 推理的一次性请求，保存结构化来源卡片。每个板块只开一个 high 推理 DSH 版主会话，阅读卡片、主动补搜、选稿并复核一次中文稿。版主逐篇启动独立的 low 推理翻译。程序校验双语稿，返回稿件编号或具体修改意见。
 
-1. **A 阅读配置的来源。** 从 RSS、Atom 或网站栏目找到报道并打开原文，筛选、整理和总结首批新闻。
-2. **B 主动补充检索。** 用 DSH 搜索插件找更多报道，阅读原文，与 A 的稿件比较去重，补入不同事件和有实质进展的新闻。
-3. **C 核实并翻译。** 对照来源检查两批稿件。发现重大问题时，版主补证、修订或删稿，再把改动交 C 复审。中文稿通过后，C 逐段翻译成英文。
-4. **版主交付发布稿。** 版主整理双语 JSON、逐段对应的正文、来源和可选配图。Python 读取最终稿件、生成并发布网站、推送通知及清理过期内容。
-
-所有模型调用在 DSH 中通过 SSE 流式完成。流程使用稳定的提示词前缀、简短的子 agent 交接和搜索结果缓存，并向模型服务请求延长前缀缓存。缓存能否使用以及是否命中由服务端决定。采编要求见 [板块提示词](prompts/board.md) 和 [共用编辑提示词](prompts/newsroom.md)。
+当日全部到期刊物交稿后统一构建，待公开版本确认后投递。采编共用 50 分钟，生产至投递的总时限为一小时。实际模型请求连续三次出错将终止整轮工作并告警。
 
 ## 快速开始
 
@@ -33,7 +28,7 @@ cp .env.example credentials.env
 
 在 `config.local.toml` 设置 `model.base_url` 和 `model.id`。接口须支持 OpenAI 兼容的流式 Chat Completions 和 DeepSeek 思考参数，模型 ID 须与服务商一致。在 `credentials.env` 填入 `NEWSPAPER_API_KEY`，或使用 `model.api_key_env` 指定的变量。在 `project.local.toml` 中换成自己的板块和来源。
 
-示例配置为 `deepseek-v4.1-flash`，上下文 1,048,576 token，最大输出 262,144 token。请按服务商的额度填写两项上限。`model.reasoning_effort` 有四档，`off`（关闭）、`low`、`high`、`max`，默认使用 `high`。
+示例配置为 `deepseek-v4.1-flash`，上下文 1,048,576 token，最大输出 8,192 token。请按服务商的额度填写两项上限。`model.reasoning_effort` 有四档，`off`（关闭）、`low`、`high`、`max`，默认使用 `high`。
 
 ```bash
 export NEWSPAPER_CONFIG="$PWD/config.local.toml"
@@ -66,13 +61,13 @@ mkdir -p private
 1. 在 Git 工作区运行 `make release REF=main` 打包已提交源码。将压缩包解压到 `/opt` 下，在解压后的目录运行 `make install`。确保 systemd 服务能通过 `PATH`（`/usr/local/bin:/usr/bin:/bin`）找到指定版本的 Node.js。
 2. 在解压目录运行 `sudo bash scripts/install-vps.sh init`，安装服务用户、私有配置和 systemd 单元。按需编辑 `/etc/newspaper` 下的 `config.toml`、`project.local.toml`、`credentials.env` 和 `accounts.local.toml`。升级时先停止 Newspaper 定时器并等待正在执行的任务结束，再用 `upgrade` 安装新版本，沿用原有配置和数据。
 3. `local` 模式下，使用静态 Web 服务提供 `/srv/newspaper/current`。使用 GitHub Pages 时，可以选择 Actions 工作流发布（`pages`），也可以同步到现有站点分支（`pages_branch`）。具体设置见 [网站发布与推送](docs/publication.zh-CN.md)。
-4. 标准安装用下面的命令启用生产、清理和通知定时器。使用 Pages 时，按发布文档启用确认定时器和所需的分支同步服务。
+4. 标准安装用下面的命令启用生产和通知定时器，生产开始时清理过期文件。使用 Pages 时，按发布文档启用确认定时器和所需的分支同步服务。
 
 ```bash
-sudo systemctl enable --now newspaper.timer newspaper-clean.timer newspaper-notify.timer
+sudo systemctl enable --now newspaper.timer newspaper-notify.timer
 ```
 
-SQLite 和工作文件默认位于 `/var/lib/newspaper`。网站通过原子切换 `current` 符号链接更新，新闻按项目时区保留 30 个日历日。Pages 模式下，推送等待公网确认发布成功。服务日志可通过 `journalctl -u newspaper.service` 查看。
+SQLite 和工作文件默认位于 `/var/lib/newspaper`。网站通过原子切换 `current` 符号链接更新，新闻按项目时区保留 7 个日历日。Pages 模式下，推送等待公网确认发布成功。服务日志可通过 `journalctl -u newspaper.service` 查看。
 
 ## 许可证
 

@@ -1,11 +1,9 @@
 [Unit]
-Description=Check configured Newspaper task schedules every minute
+Description=Start the daily Newspaper production cycle
 
 [Timer]
-OnCalendar=*-*-* *:*:00
-OnBootSec=2min
+OnCalendar=*-*-* 12:00:00 Asia/Shanghai
 AccuracySec=1s
-RandomizedDelaySec=0
 Persistent=true
 Unit=newspaper.service
 

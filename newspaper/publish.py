@@ -99,9 +99,9 @@ def homepage_columns(settings: Settings, editions: list, documents: dict, today:
     return columns
 
 
-def build(settings: Settings, store: Store, now: float | None = None) -> dict:
+def build(settings: Settings, store: Store, now: float | None = None, *, include_ready=()) -> dict:
     now = utcnow().timestamp() if now is None else now
-    entries = store.editions(now)
+    entries = [r for r in store.editions(now) if r["status"] == "published" or r["day"] in include_ready]
     documents = {entry["day"]: store.document(entry["day"]) for entry in entries}
     editions = edition_options(settings, documents)
     today = datetime.fromtimestamp(now, ZoneInfo(settings.values.get('project',{}).get('timezone',TZ.key))).date().isoformat()
@@ -182,7 +182,7 @@ def build(settings: Settings, store: Store, now: float | None = None) -> dict:
         (release / "search.json").write_text(json.dumps(search_index, ensure_ascii=False))
         rss = Element("rss", version="2.0")
         channel = SubElement(rss, "channel")
-        for key, value in {"title": env.globals['site_name'], "link": settings.base_url, "description": env.globals['site_name'] + " · 仅保留最近 30 天"}.items():
+        for key, value in {"title": env.globals['site_name'], "link": settings.base_url, "description": env.globals['site_name'] + " · 仅保留最近 7 天"}.items():
             SubElement(channel, key).text = value
         for entry in entries:
             item = SubElement(channel, "item")

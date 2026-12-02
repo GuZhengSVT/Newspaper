@@ -1,0 +1,13 @@
+[Unit]
+Description=Record Newspaper unit failure for the configured administrator
+
+[Service]
+Type=oneshot
+User=newspaper
+Group=newspaper
+WorkingDirectory=/opt/Newspaper
+Environment=NEWSPAPER_CONFIG=/etc/newspaper/config.toml
+EnvironmentFile=/etc/newspaper/credentials.env
+ExecStart=/opt/Newspaper/.venv/bin/python -B -m newspaper.cli service-alert %i
+TimeoutStartSec=3min
+UMask=0027

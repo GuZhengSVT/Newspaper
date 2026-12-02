@@ -2,6 +2,7 @@
 Description=Newspaper DSH newsroom, build and notify
 Wants=network-online.target
 After=network-online.target
+OnFailure=newspaper-alert@%n.service
 StartLimitIntervalSec=0
 
 [Service]
@@ -12,11 +13,12 @@ WorkingDirectory=/opt/Newspaper
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
 Environment=NEWSPAPER_CONFIG=/etc/newspaper/config.toml
 EnvironmentFile=/etc/newspaper/credentials.env
-ExecStart=/opt/Newspaper/.venv/bin/python -m newspaper.cli run
-TimeoutStartSec=70min
+ExecStart=/opt/Newspaper/.venv/bin/python -B -m newspaper.cli run --daily-clean
+TimeoutStartSec=60min
+TimeoutStopSec=5s
 KillMode=control-group
 SuccessExitStatus=75
-MemoryMax=768M
+MemoryMax=1250M
 CPUQuota=150%
 Nice=10
 UMask=0027

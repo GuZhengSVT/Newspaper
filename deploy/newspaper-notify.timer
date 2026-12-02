@@ -3,7 +3,7 @@ Description=Retry pending Newspaper notifications
 
 [Timer]
 OnBootSec=2min
-OnCalendar=*-*-* *:0/5:30 Asia/Shanghai
+OnCalendar=*-*-* *:*:40 Asia/Shanghai
 AccuracySec=1s
 Unit=newspaper-notify.service
 

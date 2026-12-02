@@ -2,6 +2,7 @@
 Description=Retry Newspaper notifications without regenerating news
 Wants=network-online.target
 After=network-online.target
+OnFailure=newspaper-alert@%n.service
 
 [Service]
 Type=oneshot

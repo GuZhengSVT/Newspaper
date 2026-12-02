@@ -5,7 +5,7 @@ data_dir = "/var/lib/newspaper"
 web_dir = "/srv/newspaper"
 # Public website origin used in notification links and RSS; use your HTTPS domain.
 base_url = "https://news.example.com"
-retention_days = 30
+retention_days = 7
 accounts_file = "accounts.local.toml"
 
 [publication]
@@ -21,13 +21,13 @@ base_url = "https://api.example.com/v1"
 api_key_env = "NEWSPAPER_API_KEY"
 timeout_seconds = 180
 context_window = 1048576
-max_tokens = 262144
+max_tokens = 8192
 reasoning_effort = "high"  # off | low | high | max
 
 [search]
 engines = ["bing", "keenable", "exa"]
-# End-to-end DSH session time budget per main board.
-collection_timeout_seconds = 1200
+# Shared time budget for all collection, editing and translation.
+collection_timeout_seconds = 3000
 
 [notifications]
 mode = "accounts"

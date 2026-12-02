@@ -25,13 +25,12 @@
        'gemini','claude','zhihu_global','zhihu_site']
         .filter(engine => !JSON.parse(process.env.NEWSPAPER_DSH_ENGINES).includes(engine))
 - insert:
-    - id: newspaper-feed
-      name: ./news-feed.mjs
+    - id: newspaper-editor
+      name: ./newsroom.mjs
 - id: tool-subagent
-  config:
-    provider: spawn
-    toolName: subagent
-    maxDepth: 1
+  disabled: true
+- id: tool-subagent-control
+  disabled: true
 - id: tool-subagent-fork
   disabled: true
 - id: tool-agent-team
